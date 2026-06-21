@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>CellLog 8S</title>
+<style>
+  :root {
+    --lcd-bg: #b9c47a;          /* classic yellow-green STN backlight */
+    --lcd-bg-dim: #aab06b;
+    --lcd-ink: #1c2410;          /* dark olive segments */
+    --lcd-ghost: rgba(28,36,16,0.10); /* unlit segment ghosting */
+    --case: #1a1c1e;
+    --case-edge: #303336;
+    --label: #6f7a44;
+    --warn: #8a6d1a;
+    --alarm: #7a1f12;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    background:
+      radial-gradient(120% 90% at 50% -10%, #2a2d30 0%, #161819 60%, #0d0e0f 100%);
+    min-height: 100%;
+    font-family: "Helvetica Neue", Arial, sans-serif;
+    color: #c7cbb6;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 28px 16px 40px;
+    gap: 20px;
+  }
+
+  .device {
+    width: min(420px, 100%);
+    background: linear-gradient(180deg, #232629, var(--case));
+    border: 1px solid var(--case-edge);
+    border-radius: 22px;
+    padding: 18px;
+    box-shadow:
+      0 1px 0 rgba(255,255,255,0.05) inset,
+      0 30px 60px -20px rgba(0,0,0,0.8),
+      0 2px 6px rgba(0,0,0,0.6);
+  }
+
+  .brand {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    padding: 2px 6px 12px;
+    letter-spacing: 0.18em;
+    font-size: 14px;
+    text-transform: uppercase;
+    color: #7d8288;
+  }
+  .brand b { color: #d7dbe0; letter-spacing: 0.22em; }
+
+  /* ---- the LCD glass ---- */
+  .lcd {
+    position: relative;
+    background:
+      linear-gradient(180deg, var(--lcd-bg), var(--lcd-bg-dim));
+    border-radius: 8px;
+    padding: 18px 18px 16px;
+    border: 2px solid #0a0b07;
+    box-shadow:
+      0 0 0 4px #14160f,
+      0 2px 1px rgba(255,255,255,0.25) inset,
+      0 -8px 18px rgba(0,0,0,0.18) inset;
+    overflow: hidden;
+  }
+  /* faint pixel grid + glare to read as glass */
+  .lcd::after {
+    content: "";
+    position: absolute; inset: 0;
+    background:
+      linear-gradient(115deg, rgba(255,255,255,0.22), rgba(255,255,255,0) 40%);
+    pointer-events: none;
+    mix-blend-mode: screen;
+  }
+  .lcd.off { filter: grayscale(0.6) brightness(0.82) contrast(0.9); }
+
+  /* status strip */
+  .strip {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 14px;
+    letter-spacing: 0.08em;
+    color: var(--label);
+    text-transform: uppercase;
+    margin-bottom: 10px;
+  }
+  .clock { display:flex; align-items:center; gap:6px; }
+  .blip {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--lcd-ink); opacity: 0.25;
+  }
+  .logging .blip { animation: blink 1s steps(1,end) infinite; opacity: 1; }
+  @keyframes blink { 50% { opacity: 0.15; } }
+
+  /* big pack readout */
+  .pack {
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 8px;
+    color: var(--lcd-ink);
+    margin: 2px 0 4px;
+  }
+  .pack .num {
+    font-variant-numeric: tabular-nums;
+    font-weight: 800;
+    font-size: 64px;
+    line-height: 0.9;
+    letter-spacing: 0.02em;
+    font-family: "Courier New", monospace;
+    text-shadow: 0 1px 0 rgba(255,255,255,0.18);
+  }
+  .pack .unit { font-size: 20px; font-weight: 700; padding-bottom: 8px; color:#3a4322;}
+  .pack .tag  { font-size: 15px; color: var(--label); padding-bottom: 10px; letter-spacing:.1em;}
+
+  .subrow {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 6px;
+    margin: 8px 0 14px;
+    color: var(--lcd-ink);
+  }
+  .subrow .box {
+    text-align: center;
+    padding: 6px 4px;
+    border-top: 1px dashed rgba(28,36,16,0.35);
+  }
+  .subrow .k { font-size: 14px; letter-spacing: 0.12em; color: var(--label); }
+  .subrow .v { font-size: 26px; font-weight: 800; font-family:"Courier New",monospace; font-variant-numeric: tabular-nums;}
+  .subrow .v small { font-size: 14px; font-weight:600; }
+
+  /* per-cell bars */
+  .cells { display: flex; flex-direction: column; gap: 7px; }
+  .cell {
+    display: grid;
+    grid-template-columns: 26px 1fr 84px;
+    align-items: center;
+    gap: 8px;
+    color: var(--lcd-ink);
+  }
+  .cell .id { font-size: 15px; font-weight: 700; letter-spacing:.05em; }
+  .cell .bartrack {
+    height: 14px;
+    background: var(--lcd-ghost);
+    border: 1px solid rgba(28,36,16,0.35);
+    position: relative;
+    overflow: hidden;
+  }
+  .cell .barfill {
+    position: absolute; top: 0; bottom: 0; left: 0;
+    background: repeating-linear-gradient(
+      90deg, var(--lcd-ink) 0 6px, transparent 6px 8px);
+    transition: width 0.4s ease;
+  }
+  .cell.warn .barfill { background: repeating-linear-gradient(90deg, var(--warn) 0 6px, transparent 6px 8px); }
+  .cell.alarm .barfill { background: repeating-linear-gradient(90deg, var(--alarm) 0 5px, transparent 5px 8px); }
+  .cell .mv {
+    text-align: left;
+    font-family: "Courier New", monospace;
+    font-weight: 800;
+    font-size: 18px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .cell.alarm .mv, .cell.alarm .id { color: var(--alarm); }
+  .cell.warn .mv, .cell.warn .id { color: var(--warn); }
+  .cell.hi .mv::after { content:" ▲"; font-size:14px; }
+  .cell.lo .mv::after { content:" ▼"; font-size:14px; }
+
+  /* footer / connection */
+  .foot {
+    margin-top: 14px;
+    display: flex;
+    justify-content: space-between;
+    font-size: 14px;
+    color: #7d8288;
+    letter-spacing: 0.05em;
+    padding: 0 4px;
+  }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; vertical-align:middle;}
+  .dot.ok { background:#4caf50; box-shadow:0 0 6px #4caf50;}
+  .dot.no { background:#b23b2e; }
+  .dot.wait { background:#caa53a; }
+
+  .hint {
+    width: min(420px, 100%);
+    font-size: 15px;
+    line-height: 1.5;
+    color: #8b9099;
+    text-align: center;
+  }
+  .hint code { color:#c7cbb6; background:#222; padding:1px 5px; border-radius:4px; }
+
+  .exit {
+    position: fixed;
+    top: 12px; right: 16px;
+    width: 34px; height: 34px;
+    display: flex; align-items: center; justify-content: center;
+    border-radius: 50%;
+    color: #8b9099; text-decoration: none;
+    font-size: 22px; line-height: 1;
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(255,255,255,0.08);
+  }
+  .exit:hover { color: #d7dbe0; background: rgba(255,255,255,0.10); }
+</style>
+</head>
+<body>
+  <a class="exit" href="/admin/#/webapps" title="Back to Signal K">✕</a>
+  <div class="device">
+    <div class="brand"><span><b>CellLog</b> 8S</span><span id="mode">— — —</span></div>
+
+    <div class="lcd off" id="lcd">
+      <div class="strip" id="strip">
+        <span id="cellcount">--S</span>
+        <span class="clock"><span class="blip"></span><span id="state">NO DATA</span></span>
+      </div>
+
+      <div class="pack">
+        <span class="tag">PACK</span>
+        <span class="num" id="pack">--.--</span>
+        <span class="unit">V</span>
+      </div>
+
+      <div class="subrow">
+        <div class="box"><div class="k">nH HIGH</div><div class="v" id="hi">--.--<small>V</small></div></div>
+        <div class="box"><div class="k">nL LOW</div><div class="v" id="lo">--.--<small>V</small></div></div>
+        <div class="box"><div class="k">ΔV DIFF</div><div class="v" id="dv">---<small>mV</small></div></div>
+      </div>
+
+      <div class="cells" id="cells"></div>
+    </div>
+
+    <div class="foot">
+      <span><span class="dot no" id="condot"></span><span id="conn">no data</span></span>
+      <span id="ts">—</span>
+      <span id="device">—</span>
+    </div>
+  </div>
+
+  <div class="hint" id="hint">
+    Device transmits only in <b>logging mode</b> — on the CellLog, hold
+    <code>HOLD</code> ~3&nbsp;s until “Start logging…”. Entering the menu stops the stream.
+  </div>
+
+<script>
+  // Host-agnostic: read cell data from the Signal K REST API of whichever server
+  // serves this page. Works on the Pi running the plugin (local data) and on any
+  // other Signal K server the data is federated to over the existing connection.
+  //
+  // Query overrides: ?battery=House  ?context=vessels/self  ?stale=15
+  const params = new URLSearchParams(location.search);
+  const BATTERY = params.get('battery') || 'House';
+  const CONTEXT = params.get('context') || 'vessels/self';
+  const staleArg = parseFloat(params.get('stale'));
+  const STALE_MS = (Number.isFinite(staleArg) ? staleArg : 15) * 1000;
+  const API = `/signalk/v1/api/${CONTEXT}/electrical/batteries/${encodeURIComponent(BATTERY)}`;
+  const DEMO = params.has('demo'); // ?demo=1 renders sample data for offline layout preview
+
+  // Default LFP zones; replaced by the cells' published meta zones when available
+  // so the colours follow the plugin's configured thresholds.
+  let ZONES = [
+    { upper: 2.5, state: 'alarm' },
+    { lower: 2.5, upper: 3.0, state: 'warn' },
+    { lower: 3.0, upper: 3.45, state: 'normal' },
+    { lower: 3.45, upper: 3.65, state: 'warn' },
+    { lower: 3.65, state: 'alarm' }
+  ];
+  let BAR_MIN = 2.0, BAR_MAX = 3.8;
+  deriveBarWindow();
+
+  const $ = (id) => document.getElementById(id);
+  const fmtV = (v) => (v == null ? '--.--' : v.toFixed(2));
+  const fmtV3 = (v) => (v == null ? '--.--' : v.toFixed(3));
+  const mv = (v) => (v == null ? '----' : Math.round(v * 1000));
+
+  function deriveBarWindow() {
+    let lo = null, hi = null;
+    for (const z of ZONES) {
+      if (z.state === 'alarm' && z.upper != null && z.lower == null) lo = z.upper;
+      if (z.state === 'alarm' && z.lower != null && z.upper == null) hi = z.lower;
+    }
+    if (lo != null) BAR_MIN = lo - 0.5;
+    if (hi != null) BAR_MAX = hi + 0.3;
+    if (!(BAR_MIN < BAR_MAX)) { BAR_MIN = 2.0; BAR_MAX = 3.8; } // guard bad input
+  }
+
+  // Mirror the plugin's threshold check on the consuming side: reconstruct the
+  // four thresholds from the published zones and require
+  // faultLo ≤ warnLo ≤ warnHi ≤ faultHi before trusting them.
+  function zonesSane(zones) {
+    if (!Array.isArray(zones) || !zones.length) return false;
+    let faultLo = null, faultHi = null, warnLo = null, warnHi = null;
+    for (const z of zones) {
+      if (z.state === 'alarm' && z.upper != null && z.lower == null) faultLo = z.upper;
+      if (z.state === 'alarm' && z.lower != null && z.upper == null) faultHi = z.lower;
+      if (z.state === 'normal') { warnLo = z.lower; warnHi = z.upper; }
+    }
+    const seq = [faultLo, warnLo, warnHi, faultHi];
+    if (seq.some((v) => typeof v !== 'number')) return false;
+    for (let i = 1; i < seq.length; i++) { if (seq[i] < seq[i - 1]) return false; }
+    return true;
+  }
+
+  function classify(v) {
+    if (v == null) return '';
+    // Lower bound exclusive, upper inclusive: adjacent zones share an endpoint,
+    // so a value on a boundary lands in exactly one zone without relying on order.
+    for (const z of ZONES) {
+      if ((z.lower == null || v > z.lower) && (z.upper == null || v <= z.upper)) {
+        return z.state === 'normal' ? '' : z.state; // 'alarm' | 'warn' | ''
+      }
+    }
+    return '';
+  }
+
+  function parseTree(tree) {
+    const out = { cells: [], pack: null, deviation: null, newest: 0, zones: null };
+    if (!tree || !tree.cells) return out;
+    for (const key of Object.keys(tree.cells)) {
+      if (!/^\d+$/.test(key)) continue;
+      const leaf = tree.cells[key] && tree.cells[key].voltage;
+      if (!leaf || typeof leaf.value !== 'number') continue;
+      out.cells.push({ n: parseInt(key, 10), voltage: leaf.value });
+      const ts = Date.parse(leaf.timestamp || '');
+      if (ts && ts > out.newest) out.newest = ts;
+      // Published meta carries the configured alarm zones; pick them up inline
+      // (self-healing — they appear once the plugin first publishes a cell).
+      if (!out.zones && leaf.meta && Array.isArray(leaf.meta.zones) && leaf.meta.zones.length) {
+        out.zones = leaf.meta.zones;
+      }
+    }
+    out.cells.sort((a, b) => a.n - b.n);
+    if (tree.cells.deviation && typeof tree.cells.deviation.value === 'number') {
+      out.deviation = tree.cells.deviation.value;
+      const ts = Date.parse(tree.cells.deviation.timestamp || '');
+      if (ts && ts > out.newest) out.newest = ts;
+    }
+    // Pack = sum of cells, matching the device. This keeps the LCD a faithful
+    // replica and avoids picking up an unrelated source that may own …<id>.voltage.
+    if (out.cells.length) {
+      out.pack = out.cells.reduce((s, c) => s + c.voltage, 0);
+    }
+    return out;
+  }
+
+  function snapshotFrom(p) {
+    const cells = p.cells;
+    let min = cells[0] || null, max = cells[0] || null;
+    for (const c of cells) {
+      if (c.voltage < min.voltage) min = c;
+      if (c.voltage > max.voltage) max = c;
+    }
+    const hasData = cells.length > 0;
+    const fresh = hasData && p.newest > 0 && (Date.now() - p.newest) < STALE_MS;
+    return {
+      connected: hasData,
+      logging: fresh,
+      cells, pack: p.pack, deviation: p.deviation,
+      min, max, cellCount: cells.length, newest: p.newest
+    };
+  }
+
+  function renderCells(s) {
+    const wrap = $('cells');
+    wrap.innerHTML = '';
+    (s.cells || []).forEach((c) => {
+      const cls = classify(c.voltage);
+      const isHi = s.max && c.n === s.max.n;
+      const isLo = s.min && c.n === s.min.n;
+      const pct = Math.max(0, Math.min(100,
+        ((c.voltage - BAR_MIN) / (BAR_MAX - BAR_MIN)) * 100));
+      const row = document.createElement('div');
+      row.className = `cell ${cls} ${isHi ? 'hi' : ''} ${isLo ? 'lo' : ''}`.trim();
+      row.innerHTML =
+        `<span class="id">C${c.n}</span>` +
+        `<span class="bartrack"><span class="barfill" style="width:${pct}%"></span></span>` +
+        `<span class="mv">${(c.voltage).toFixed(3)}</span>`;
+      wrap.appendChild(row);
+    });
+  }
+
+  function render(s) {
+    const lcd = $('lcd');
+    const live = s.connected && s.logging;
+    lcd.classList.toggle('off', !live);
+    $('strip').classList.toggle('logging', !!s.logging);
+
+    $('cellcount').textContent = (s.cellCount || (s.cells || []).length || '--') + 'S';
+    $('pack').textContent = fmtV(s.pack);
+    $('hi').innerHTML = `${fmtV3(s.max && s.max.voltage)}<small>V</small>`;
+    $('lo').innerHTML = `${fmtV3(s.min && s.min.voltage)}<small>V</small>`;
+    $('dv').innerHTML = `${mv(s.deviation)}<small>mV</small>`;
+    renderCells(s);
+
+    if (!s.connected) { $('mode').textContent = 'OFFLINE'; $('state').textContent = 'NO DATA'; }
+    else if (!s.logging) { $('mode').textContent = 'STALE'; $('state').textContent = 'NOT LOGGING'; }
+    else { $('mode').textContent = 'LOG'; $('state').textContent = 'LOGGING'; }
+
+    const dot = $('condot');
+    dot.className = 'dot ' + (s.connected ? (s.logging ? 'ok' : 'wait') : 'no');
+    $('conn').textContent = s.connected
+      ? (s.logging ? `live · ${s.cellCount}S` : 'stale')
+      : 'no data';
+    $('device').textContent = BATTERY;
+    $('ts').textContent = s.newest ? new Date(s.newest).toLocaleTimeString() : '—';
+
+    $('hint').style.display = live ? 'none' : '';
+  }
+
+  function demoTree() {
+    return {
+      cells: [
+        { n: 1, voltage: 3.318 }, { n: 2, voltage: 3.349 },
+        { n: 3, voltage: 3.350 }, { n: 4, voltage: 3.346 }
+      ],
+      newest: Date.now(),
+      pack: 13.363, deviation: 0.030, zones: null
+    };
+  }
+
+  async function poll() {
+    if (DEMO) { render(snapshotFrom(demoTree())); return; }
+    try {
+      const r = await fetch(API, { cache: 'no-store' });
+      if (!r.ok) { render(snapshotFrom({ cells: [], newest: 0 })); return; }
+      const p = parseTree(await r.json());
+      if (p.zones && zonesSane(p.zones)) { ZONES = p.zones; deriveBarWindow(); }
+      else if (p.zones) { console.warn('CellLog: ignoring out-of-order alarm zones from meta', p.zones); }
+      render(snapshotFrom(p));
+    } catch (e) {
+      render(snapshotFrom({ cells: [], newest: 0 }));
+    }
+  }
+
+  // Self-scheduling so a slow server can never stack overlapping polls.
+  async function loop() {
+    await poll();
+    setTimeout(loop, 1000);
+  }
+  loop();
+</script>
+</body>
+</html>

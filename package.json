@@ -1,0 +1,43 @@
+{
+  "name": "signalk-celllog-8s",
+  "version": "0.1.0",
+  "description": "Junsi CellLog 8S cell voltages in Signal K, with an LCD-style webapp.",
+  "keywords": [
+    "signalk-node-server-plugin",
+    "signalk-category-electrical",
+    "signalk-webapp"
+  ],
+  "signalk-plugin-enabled-by-default": false,
+  "signalk": {
+    "displayName": "CellLog 8S",
+    "appIcon": "icon.svg"
+  },
+  "main": "plugin/index.js",
+  "files": [
+    "plugin/",
+    "public/",
+    "media/",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "echo \"no tests\" && exit 0"
+  },
+  "author": "Johan Sölve",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/johansolve/signalk-celllog-8s.git"
+  },
+  "bugs": {
+    "url": "https://github.com/johansolve/signalk-celllog-8s/issues"
+  },
+  "homepage": "https://github.com/johansolve/signalk-celllog-8s#readme",
+  "dependencies": {
+    "serialport": "^12.0.0",
+    "@serialport/parser-delimiter": "^12.0.0"
+  },
+  "engines": {
+    "node": ">=16"
+  }
+}
