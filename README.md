@@ -54,7 +54,7 @@ almost always missing build tools (`python3`, `make`, `g++`), not a plugin fault
 
 | Option | Default | Notes |
 |--------|---------|-------|
-| `device` | *(empty)* | Serial port. **Use a `/dev/serial/by-id/*` symlink** so the path survives re-enumeration. List ports at `GET /plugins/signalk-celllog-8s/ports`. **Leave blank on a server that only displays federated data (no device attached here): the plugin then just serves the webapp, and every setting below — cells, battery, thresholds — is inert. Cell data and alarm zones come from the server that owns the device.** |
+| `device` | *(empty → auto-detect)* | Serial port. **Leave blank to auto-detect** the CellLog by its by-id name (the `/dev/serial/by-id/*` entry matching `CellLog_8S`, which also survives re-enumeration). Set an explicit path only to override (list ports at `GET /plugins/signalk-celllog-8s/ports`). **On a display-only server with no device attached, leave blank: auto-detect finds nothing, so the plugin just serves the webapp and every setting below — cells, battery, thresholds — is inert. Cell data and alarm notifications come from the server that owns the device.** |
 | `baudRate` | `115200` | The CellLog 8S transmits at 115200. |
 | `cellCount` | `0` (auto) | `0` auto-detects connected cells (channels reporting a valid voltage). Set `1`–`8` to force a fixed count. |
 | `batteryId` | `House` | Paths become `electrical.batteries.<id>.…`. Match an existing battery instance to merge the cells into it. |

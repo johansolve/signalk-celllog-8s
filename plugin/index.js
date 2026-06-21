@@ -21,11 +21,26 @@
  *     A header line "$TIMEVALUE;2000;120" is also sent and is ignored.
  */
 
+const fs = require('fs')
 const { SerialPort } = require('serialport')
 const { DelimiterParser } = require('@serialport/parser-delimiter')
 
 const FRAME_DELIMITER = Buffer.from([0x8d, 0x8a])
 const BYTE_OFFSET = 0x60
+
+// Auto-detect the CellLog's stable by-id symlink. Its CP210x bridge enumerates as
+// usb-Silicon_Labs_Junsi_CellLog_8S_<serial>-if00-port0, so the name is self-
+// identifying. Returns the by-id path (preferred — survives re-enumeration) or null
+// if none is present (e.g. a display-only server with no device attached).
+function autodetectDevice () {
+  const dir = '/dev/serial/by-id'
+  try {
+    const match = fs.readdirSync(dir).find((e) => /CellLog_8S/i.test(e))
+    return match ? `${dir}/${match}` : null
+  } catch (e) {
+    return null
+  }
+}
 
 // A channel reading within this mV window is treated as a connected cell.
 // Unused channels report exactly 0, so the low bound only needs to sit just above
@@ -89,19 +104,20 @@ module.exports = function (app) {
       'the device loses power. Tip: in the device\'s "Log Files" menu keep ' +
       '"Logs OFF" — that only disables the internal flash log; the USB stream still ' +
       'runs. Until logging is armed this plugin reports "port open, no frames yet".',
-    required: ['device'],
     properties: {
       device: {
         type: 'string',
         title: 'Serial device',
         description:
-          'Path to the CellLog serial port. Use a stable /dev/serial/by-id/* ' +
-          'symlink so it survives re-enumeration. Pick it from the list at ' +
-          'GET /plugins/signalk-celllog-8s/ports. ' +
-          'Leave blank on a server that only displays federated data (no device ' +
-          'attached here): the plugin then just serves the webapp, and every ' +
-          'setting below — cells, battery, thresholds — is inert. Cell data and ' +
-          'alarm zones come from the server that owns the device.',
+          'Serial port path. Leave blank to AUTO-DETECT the CellLog by its by-id ' +
+          'name (recommended) — the plugin picks the /dev/serial/by-id/* entry ' +
+          'matching "CellLog_8S". Set an explicit path only to override, ideally a ' +
+          'stable /dev/serial/by-id/* symlink (list ports at ' +
+          'GET /plugins/signalk-celllog-8s/ports). On a display-only server with no ' +
+          'device attached, leave blank: auto-detect finds nothing, so the plugin ' +
+          'just serves the webapp and every setting below — cells, battery, ' +
+          'thresholds — is inert. Cell data and alarm notifications come from the ' +
+          'server that owns the device.',
         default: ''
       },
       baudRate: {
@@ -238,8 +254,16 @@ module.exports = function (app) {
     )
 
     if (!options.device) {
-      app.setPluginError('No serial device configured')
-      return
+      options.device = autodetectDevice()
+      if (options.device) {
+        app.debug(`Auto-detected CellLog at ${options.device}`)
+      } else {
+        app.setPluginError(
+          'No serial device configured and none auto-detected at /dev/serial/by-id ' +
+            '(display-only server, or attach/arm the CellLog)'
+        )
+        return
+      }
     }
 
     const t = options
@@ -577,7 +601,21 @@ module.exports = function (app) {
       metaPublished.add(c.n)
       meta.push({
         path: `${basePath()}.cells.${c.n}.voltage`,
-        value: { units: 'V', displayName: `Cell ${c.n}`, shortName: `C${c.n}` }
+        value: {
+          units: 'V',
+          displayName: `Cell ${c.n}`,
+          shortName: `C${c.n}`,
+          // Thresholds for the webapp to colour cells by. Deliberately a custom
+          // field, NOT `zones` — `zones` would re-arm Signal K's own notification
+          // handler on this path, which the plugin now owns (evaluateCellAlarms).
+          // Federated to display-only servers, so their webapp tracks these too.
+          alarmThresholds: {
+            faultLower: options.faultLower,
+            warnLower: options.warnLower,
+            warnUpper: options.warnUpper,
+            faultUpper: options.faultUpper
+          }
+        }
       })
     }
     if (meta.length) {

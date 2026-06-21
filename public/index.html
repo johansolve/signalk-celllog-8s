@@ -269,8 +269,8 @@
   const API = `/signalk/v1/api/${CONTEXT}/electrical/batteries/${encodeURIComponent(BATTERY)}`;
   const DEMO = params.has('demo'); // ?demo=1 renders sample data for offline layout preview
 
-  // Default LFP zones; replaced by the cells' published meta zones when available
-  // so the colours follow the plugin's configured thresholds.
+  // Default LFP colour zones, used until the plugin's configured thresholds arrive
+  // via published cell meta (alarmThresholds); poll() rebuilds ZONES from them.
   let ZONES = [
     { upper: 2.5, state: 'alarm' },
     { lower: 2.5, upper: 3.0, state: 'warn' },
@@ -297,21 +297,25 @@
     if (!(BAR_MIN < BAR_MAX)) { BAR_MIN = 2.0; BAR_MAX = 3.8; } // guard bad input
   }
 
-  // Mirror the plugin's threshold check on the consuming side: reconstruct the
-  // four thresholds from the published zones and require
-  // faultLo ≤ warnLo ≤ warnHi ≤ faultHi before trusting them.
-  function zonesSane(zones) {
-    if (!Array.isArray(zones) || !zones.length) return false;
-    let faultLo = null, faultHi = null, warnLo = null, warnHi = null;
-    for (const z of zones) {
-      if (z.state === 'alarm' && z.upper != null && z.lower == null) faultLo = z.upper;
-      if (z.state === 'alarm' && z.lower != null && z.upper == null) faultHi = z.lower;
-      if (z.state === 'normal') { warnLo = z.lower; warnHi = z.upper; }
-    }
-    const seq = [faultLo, warnLo, warnHi, faultHi];
-    if (seq.some((v) => typeof v !== 'number')) return false;
+  // Trust the published thresholds only if all four are present and ascending
+  // (faultLower ≤ warnLower ≤ warnUpper ≤ faultUpper), mirroring the plugin's check.
+  function thresholdsSane(t) {
+    if (!t) return false;
+    const seq = [t.faultLower, t.warnLower, t.warnUpper, t.faultUpper];
+    if (seq.some((v) => !Number.isFinite(v))) return false;
     for (let i = 1; i < seq.length; i++) { if (seq[i] < seq[i - 1]) return false; }
     return true;
+  }
+
+  // Build the five colour zones from the four configured thresholds.
+  function zonesFromThresholds(t) {
+    return [
+      { upper: t.faultLower, state: 'alarm' },
+      { lower: t.faultLower, upper: t.warnLower, state: 'warn' },
+      { lower: t.warnLower, upper: t.warnUpper, state: 'normal' },
+      { lower: t.warnUpper, upper: t.faultUpper, state: 'warn' },
+      { lower: t.faultUpper, state: 'alarm' }
+    ];
   }
 
   function classify(v) {
@@ -327,7 +331,7 @@
   }
 
   function parseTree(tree) {
-    const out = { cells: [], pack: null, deviation: null, newest: 0, zones: null };
+    const out = { cells: [], pack: null, deviation: null, newest: 0, thresholds: null };
     if (!tree || !tree.cells) return out;
     for (const key of Object.keys(tree.cells)) {
       if (!/^\d+$/.test(key)) continue;
@@ -336,10 +340,10 @@
       out.cells.push({ n: parseInt(key, 10), voltage: leaf.value });
       const ts = Date.parse(leaf.timestamp || '');
       if (ts && ts > out.newest) out.newest = ts;
-      // Published meta carries the configured alarm zones; pick them up inline
+      // Published meta carries the configured alarm thresholds; pick them up inline
       // (self-healing — they appear once the plugin first publishes a cell).
-      if (!out.zones && leaf.meta && Array.isArray(leaf.meta.zones) && leaf.meta.zones.length) {
-        out.zones = leaf.meta.zones;
+      if (!out.thresholds && leaf.meta && leaf.meta.alarmThresholds) {
+        out.thresholds = leaf.meta.alarmThresholds;
       }
     }
     out.cells.sort((a, b) => a.n - b.n);
@@ -427,7 +431,7 @@
         { n: 3, voltage: 3.350 }, { n: 4, voltage: 3.346 }
       ],
       newest: Date.now(),
-      pack: 13.363, deviation: 0.030, zones: null
+      pack: 13.363, deviation: 0.030, thresholds: null
     };
   }
 
@@ -437,8 +441,8 @@
       const r = await fetch(API, { cache: 'no-store' });
       if (!r.ok) { render(snapshotFrom({ cells: [], newest: 0 })); return; }
       const p = parseTree(await r.json());
-      if (p.zones && zonesSane(p.zones)) { ZONES = p.zones; deriveBarWindow(); }
-      else if (p.zones) { console.warn('CellLog: ignoring out-of-order alarm zones from meta', p.zones); }
+      if (thresholdsSane(p.thresholds)) { ZONES = zonesFromThresholds(p.thresholds); deriveBarWindow(); }
+      else if (p.thresholds) { console.warn('CellLog: ignoring out-of-order alarm thresholds from meta', p.thresholds); }
       render(snapshotFrom(p));
     } catch (e) {
       render(snapshotFrom({ cells: [], newest: 0 }));
